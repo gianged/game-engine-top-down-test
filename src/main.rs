@@ -1,9 +1,6 @@
 mod app;
 
-use winit::{
-    error::EventLoopError,
-    event_loop::{self, EventLoop},
-};
+use winit::{error::EventLoopError, event_loop::EventLoop};
 
 use crate::app::App;
 
