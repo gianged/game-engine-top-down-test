@@ -4,15 +4,15 @@ use wgpu::{
     Color, CommandBuffer, CommandEncoder, CommandEncoderDescriptor, CurrentSurfaceTexture, Device,
     DeviceDescriptor, Extent3d, Instance, InstanceDescriptor, LoadOp, Operations, Origin3d, Queue,
     RenderPassColorAttachment, RenderPassDescriptor, RequestAdapterOptions, StoreOp, Surface,
-    TexelCopyTextureInfo, Texture, TextureDescriptor, TextureDimension, TextureFormat,
-    TextureUsages, TextureView, wgt::TextureViewDescriptor,
+    SurfaceConfiguration, TexelCopyTextureInfo, Texture, TextureDescriptor, TextureDimension,
+    TextureFormat, TextureUsages, TextureView, wgt::TextureViewDescriptor,
 };
 use winit::{
     application::ApplicationHandler,
     event::WindowEvent,
     event_loop::ActiveEventLoop,
     keyboard::{KeyCode, PhysicalKey},
-    window::{self, Window, WindowId},
+    window::{Window, WindowId},
 };
 
 #[derive(Default)]
@@ -25,6 +25,7 @@ pub struct App {
 
 struct GraphicState {
     surface: Surface<'static>,
+    config: SurfaceConfiguration,
     device: Device,
     queue: Queue,
     dot_texture: Texture,
@@ -107,6 +108,7 @@ impl ApplicationHandler for App {
         };
         self.graphics = Some(GraphicState {
             surface,
+            config,
             device,
             queue,
             dot_texture,
@@ -144,6 +146,36 @@ impl ApplicationHandler for App {
                 self.dot.reset_update_time();
                 println!("{:?}", self.keybroad)
             }
+            WindowEvent::Resized(size) => {
+                let (Some(window), Some(graphics)) = (self.window.as_ref(), self.graphics.as_mut())
+                else {
+                    return;
+                };
+                if window.id() != window_id {
+                    return;
+                }
+
+                graphics.config.width = size.width;
+                graphics.config.height = size.height;
+                if size.width == 0 || size.height == 0 {
+                    self.dot.reset_update_time();
+                    return;
+                }
+
+                graphics
+                    .surface
+                    .configure(&graphics.device, &graphics.config);
+                let dot_size = graphics.dot_texture.size();
+                let bounds = (
+                    size.width
+                        .saturating_sub(dot_size.width),
+                    size.height
+                        .saturating_sub(dot_size.height),
+                );
+                self.dot
+                    .clamp_to_bounds(bounds);
+                window.request_redraw();
+            }
             WindowEvent::RedrawRequested => {
                 let (Some(window), Some(graphics)) = (self.window.as_ref(), self.graphics.as_ref())
                 else {
@@ -151,10 +183,8 @@ impl ApplicationHandler for App {
                 };
 
                 if window.id() != window_id
-                    || graphics
-                        .surface
-                        .get_configuration()
-                        .is_none()
+                    || graphics.config.width == 0
+                    || graphics.config.height == 0
                 {
                     return;
                 }
@@ -230,9 +260,19 @@ impl DotState {
             .duration_since(pre)
             .as_secs_f32();
         let (vel_x, vel_y) = velocity;
+        self.x += vel_x * elapse;
+        self.y += vel_y * elapse;
+        self.clamp_to_bounds(bounds);
+    }
+
+    fn clamp_to_bounds(&mut self, bounds: (u32, u32)) {
         let (max_x, max_y) = bounds;
-        self.x = (self.x + vel_x * elapse).clamp(0.0, max_x as f32);
-        self.y = (self.y + vel_y * elapse).clamp(0.0, max_y as f32);
+        self.x = self
+            .x
+            .clamp(0.0, max_x as f32);
+        self.y = self
+            .y
+            .clamp(0.0, max_y as f32);
     }
 
     fn reset_update_time(&mut self) {
